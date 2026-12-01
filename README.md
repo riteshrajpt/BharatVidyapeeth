@@ -58,10 +58,13 @@ The backend can start before third-party services are configured. Its health end
 
 ```sh
 npm test -- --watchAll=false --runInBand
+npm test --prefix server
 npm run build
 ```
 
 The interaction tests cover mobile navigation, course search/sorting/filtering, empty/error states, invalid course links, password visibility, enrolled-course navigation, dashboard permissions, and confirmation dialogs. Tests use fictional local fixtures and do not send email, create payments, or modify the database.
+
+Signup uses the latest six-digit code sent to the entered email address. Codes expire after five minutes. Invalid or expired codes can be retried on the verification page without re-entering signup details. Successful verification creates the account and signs the learner or instructor into their workspace. Authentication tests also cover OTP expiry, resending, delivery failures, email normalization, and session creation.
 
 ## Project structure
 

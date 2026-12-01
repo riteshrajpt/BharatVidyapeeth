@@ -2,22 +2,29 @@ import { useEffect, useState } from "react"
 import { FiMail } from "react-icons/fi"
 import OtpInput from "react-otp-input"
 import { useDispatch, useSelector } from "react-redux"
-import { useNavigate } from "react-router-dom"
+import { Link, useNavigate } from "react-router-dom"
 
 import AuthCard from "../components/core/Auth/AuthCard"
 import { sendOtp, signUp } from "../services/operations/authAPI"
 
 export default function VerifyEmail() {
   const [otp, setOtp] = useState("")
-  const { signupData, loading } = useSelector((state) => state.auth)
+  const [error, setError] = useState(null)
+  const [notice, setNotice] = useState("")
+  const { signupData, loading, token } = useSelector((state) => state.auth)
   const navigate = useNavigate()
   const dispatch = useDispatch()
   useEffect(() => {
-    if (!signupData) navigate("/signup", { replace: true })
-  }, [signupData, navigate])
+    if (!signupData && !token) navigate("/signup", { replace: true })
+  }, [signupData, token, navigate])
   if (!signupData) return null
-  const submit = (event) => {
+  const updateOtp = (value) => {
+    setOtp(String(value).replace(/\D/g, "").slice(0, 6))
+    setError(null)
+  }
+  const submit = async (event) => {
     event.preventDefault()
+    if (loading || !/^\d{6}$/.test(otp)) return
     const {
       accountType,
       firstName,
@@ -26,7 +33,7 @@ export default function VerifyEmail() {
       password,
       confirmPassword,
     } = signupData
-    dispatch(
+    const result = await dispatch(
       signUp(
         accountType,
         firstName,
@@ -38,35 +45,75 @@ export default function VerifyEmail() {
         navigate
       )
     )
+    if (!result.success) setError(result)
+  }
+  const resend = async () => {
+    setError(null)
+    setNotice("")
+    const result = await dispatch(sendOtp(signupData.email))
+    if (result.success) {
+      setOtp("")
+      setNotice(
+        "A new code has been sent. Use the code from your latest email."
+      )
+    } else setError(result)
   }
   return (
     <AuthCard
       icon={FiMail}
       eyebrow="ONE LAST LITTLE STEP"
       title="Your inbox has the key."
-      description={`Enter the 6-digit verification code we sent to ${signupData.email}.`}
+      description={`Enter the 6-digit verification code we sent to ${signupData.email}. Codes expire in 5 minutes.`}
       backTo="/signup"
-      backLabel="Back to sign up"
+      backLabel="Change my signup details"
     >
       <form className="auth-form" onSubmit={submit}>
         <OtpInput
           value={otp}
-          onChange={setOtp}
+          onChange={updateOtp}
           numInputs={6}
           inputType="tel"
           containerStyle="otp-inputs"
-          renderInput={(props) => (
+          renderInput={(props, index) => (
             <input
               {...props}
               required
               inputMode="numeric"
-              aria-label={props["aria-label"]}
+              autoComplete={index === 0 ? "one-time-code" : "off"}
+              aria-invalid={!!error}
+              aria-describedby={error ? "otp-feedback" : undefined}
+              onPaste={(event) => {
+                event.preventDefault()
+                updateOtp(event.clipboardData.getData("text"))
+              }}
+              onChange={(event) => {
+                if (event.target.value.length > 1) updateOtp(event.target.value)
+                else props.onChange(event)
+              }}
             />
           )}
         />
+        {error && (
+          <div className="form-error" id="otp-feedback" role="alert">
+            {error.message}
+            {error.code === "ACCOUNT_EXISTS" && (
+              <>
+                {" "}
+                <Link className="text-link" to="/login">
+                  Go to log in
+                </Link>
+              </>
+            )}
+          </div>
+        )}
+        {notice && (
+          <p className="form-feedback" role="status">
+            {notice}
+          </p>
+        )}
         <button
           className="button button-primary button-full"
-          disabled={loading || otp.length !== 6}
+          disabled={loading || !/^\d{6}$/.test(otp)}
           aria-busy={loading}
           type="submit"
         >
@@ -77,8 +124,9 @@ export default function VerifyEmail() {
         <span>Didn’t get the code?</span>
         <button
           className="text-link"
+          type="button"
           disabled={loading}
-          onClick={() => dispatch(sendOtp(signupData.email, navigate))}
+          onClick={resend}
         >
           Send a new code
         </button>

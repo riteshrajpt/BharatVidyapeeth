@@ -20,8 +20,8 @@ const mailSender = async (email, title, body) => {
     console.log(info.response)
     return info
   } catch (error) {
-    console.log(error.message)
-    return error.message
+    console.error("Email delivery failed:", error.code || error.name)
+    throw error
   }
 }
 

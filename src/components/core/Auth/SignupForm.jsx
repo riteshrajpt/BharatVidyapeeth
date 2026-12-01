@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { toast } from "react-hot-toast"
 import { useDispatch, useSelector } from "react-redux"
-import { useNavigate, useSearchParams } from "react-router-dom"
+import { Link, useNavigate, useSearchParams } from "react-router-dom"
 
 import { sendOtp } from "../../../services/operations/authAPI"
 import { setSignupData } from "../../../slices/authSlice"
@@ -13,6 +13,7 @@ export default function SignupForm() {
   const dispatch = useDispatch()
   const [params] = useSearchParams()
   const { loading } = useSelector((state) => state.auth)
+  const [error, setError] = useState(null)
   const [accountType, setAccountType] = useState(
     params.get("role") === "instructor"
       ? ACCOUNT_TYPE.INSTRUCTOR
@@ -30,12 +31,15 @@ export default function SignupForm() {
       ...current,
       [event.target.name]: event.target.value,
     }))
-  const submit = (event) => {
+  const submit = async (event) => {
     event.preventDefault()
+    setError(null)
     if (form.password !== form.confirmPassword)
       return toast.error("Your passwords don’t match. Please check them.")
-    dispatch(setSignupData({ ...form, email: form.email.trim(), accountType }))
-    dispatch(sendOtp(form.email.trim(), navigate))
+    const email = form.email.trim().toLowerCase()
+    dispatch(setSignupData({ ...form, email, accountType }))
+    const result = await dispatch(sendOtp(email, navigate))
+    if (!result.success) setError(result)
   }
   return (
     <>
@@ -106,6 +110,19 @@ export default function SignupForm() {
           autoComplete="new-password"
           minLength={8}
         />
+        {error && (
+          <p className="form-error" role="alert">
+            {error.message}
+            {error.code === "ACCOUNT_EXISTS" && (
+              <>
+                {" "}
+                <Link className="text-link" to="/login">
+                  Log in to your account
+                </Link>
+              </>
+            )}
+          </p>
+        )}
         <button
           className="button button-primary button-full"
           type="submit"
