@@ -77,4 +77,19 @@ Signup uses the latest six-digit code sent to the entered email address. Codes e
 
 ## Deployment configuration
 
-Set `REACT_APP_BASE_URL` to the deployed backend's `/api/v1` address and set backend `FRONTEND_URL` to the deployed frontend origin. Password-reset emails use that origin. Configure your static host to serve `index.html` for client-side routes such as `/courses` and `/update-password/:token`. Deploying the frontend does not deploy the Express backend.
+### Vercel frontend
+
+Deploy the repository root (`.`), using the Create React App framework preset. The root `package.json` pins Node.js to `24.x`, matching the runtime tested locally and overriding the project's Node.js selection. In Vercel, also set **Settings → Build and Deployment → Node.js Version** to **24.x** so the dashboard agrees with the repository. Node.js 18 is discontinued.
+
+The checked-in `vercel.json` sets `npm run build` as the build command, `build` as the output directory, and serves `index.html` for client-side routes such as `/courses` and `/update-password/:token`.
+
+Before building, add these frontend environment variables in Vercel:
+
+- `REACT_APP_BASE_URL`: the deployed HTTPS backend address ending in `/api/v1`. A localhost address will not reach your deployed backend.
+- `REACT_APP_RAZORPAY_KEY`: your public Razorpay key ID. Keep the Razorpay secret and all other server credentials in the backend environment.
+
+Deploy the latest commit on `main`; redeploy after changing environment variables, since Create React App includes them at build time.
+
+### Backend
+
+Deploying the frontend does not deploy the Express backend. Configure its credentials separately using `server/.env.example`, and set backend `FRONTEND_URL` to the deployed frontend origin. Password-reset emails use that origin. On static hosts other than Vercel, configure the same `index.html` fallback for client-side routes.
