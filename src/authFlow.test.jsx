@@ -7,9 +7,14 @@ import { MemoryRouter, Route, Routes } from "react-router-dom"
 
 import OpenRoute from "./components/core/Auth/OpenRoute"
 import SignupForm from "./components/core/Auth/SignupForm"
+import ForgotPassword from "./pages/ForgotPassword"
 import VerifyEmail from "./pages/VerifyEmail"
 import { apiConnector } from "./services/apiConnector"
-import { login, sendOtp } from "./services/operations/authAPI"
+import {
+  getPasswordResetToken,
+  login,
+  sendOtp,
+} from "./services/operations/authAPI"
 import authReducer from "./slices/authSlice"
 import profileReducer from "./slices/profileSlice"
 
@@ -65,6 +70,7 @@ function setup(path = "/verify-email", details = pending) {
             }
           />
           <Route path="/signup" element={<SignupForm />} />
+          <Route path="/forgot-password" element={<ForgotPassword />} />
           <Route path="/login" element={<h1>Log in to your account</h1>} />
           <Route
             path="/dashboard/enrolled-courses"
@@ -277,4 +283,62 @@ test("verification never submits an incomplete OTP", async () => {
     screen.getByRole("button", { name: "Verify and start learning" })
   ).toBeDisabled()
   await waitFor(() => expect(apiConnector).not.toHaveBeenCalled())
+})
+
+test("reset-email requests allow cold starts and show success only after delivery acceptance", async () => {
+  apiConnector.mockResolvedValue({ data: { success: true } })
+  const sent = jest.fn()
+  const result = await getPasswordResetToken(
+    " Learner@Example.com ",
+    sent
+  )(jest.fn())
+  expect(result.success).toBe(true)
+  expect(sent).toHaveBeenCalledWith(true)
+  expect(apiConnector.mock.calls[0][2].email).toBe("learner@example.com")
+  expect(apiConnector.mock.calls[0][5].timeout).toBeGreaterThan(60000)
+})
+
+test("reset-email failure explains the server reason and allows retry from the form", async () => {
+  apiConnector
+    .mockRejectedValueOnce({
+      response: {
+        data: {
+          message:
+            "We couldn’t send your reset email. Please try again shortly.",
+        },
+      },
+    })
+    .mockResolvedValueOnce({ data: { success: true } })
+  const store = setup("/forgot-password", null)
+  fireEvent.change(screen.getByRole("textbox"), {
+    target: { value: "learner@example.com" },
+  })
+  fireEvent.click(screen.getByRole("button", { name: "Send reset link" }))
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "couldn’t send your reset email"
+  )
+  expect(store.getState().auth.loading).toBe(false)
+  fireEvent.click(screen.getByRole("button", { name: "Send reset link" }))
+  expect(
+    await screen.findByRole("heading", { name: "Check your inbox." })
+  ).toBeInTheDocument()
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+})
+
+test("network timeouts never mark the reset email as sent and always release loading", async () => {
+  apiConnector.mockRejectedValue({
+    code: "ECONNABORTED",
+    message: "timeout of 90000ms exceeded",
+  })
+  const sent = jest.fn()
+  const actions = []
+  const result = await getPasswordResetToken(
+    "learner@example.com",
+    sent
+  )((action) => actions.push(action))
+  expect(result.message).toBe(
+    "The request took too long. Please try again in a moment."
+  )
+  expect(sent).not.toHaveBeenCalled()
+  expect(actions.at(-1).payload).toBe(false)
 })

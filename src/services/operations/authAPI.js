@@ -14,10 +14,16 @@ const {
   RESETPASSWORD_API,
 } = endpoints
 const normalizeEmail = (value) => value.trim().toLowerCase()
+// An idle Render Free service can take about a minute to start.
+const emailRequestOptions = { timeout: 90000 }
 function authError(error, fallback) {
   return {
     success: false,
-    message: error.response?.data?.message || error.message || fallback,
+    message:
+      error.response?.data?.message ||
+      (error.code === "ECONNABORTED" || error.code === "ETIMEDOUT"
+        ? "The request took too long. Please try again in a moment."
+        : error.message || fallback),
     code: error.response?.data?.code || error.code,
   }
 }
@@ -47,9 +53,16 @@ export function sendOtp(email, navigate) {
     dispatch(setLoading(true))
     try {
       requireSuccess(
-        await apiConnector("POST", SENDOTP_API, {
-          email: normalizeEmail(email),
-        }),
+        await apiConnector(
+          "POST",
+          SENDOTP_API,
+          {
+            email: normalizeEmail(email),
+          },
+          null,
+          null,
+          emailRequestOptions
+        ),
         "We could not send your verification email."
       )
       toast.success(
@@ -159,27 +172,37 @@ export function login(email, password, navigate, returnTo) {
 
 export function getPasswordResetToken(email, setEmailSent) {
   return async (dispatch) => {
-    const toastId = toast.loading("Loading...")
+    const toastId = toast.loading("Sending your reset link…")
     dispatch(setLoading(true))
     try {
-      const response = await apiConnector("POST", RESETPASSTOKEN_API, {
-        email,
-      })
-
-      console.log("RESETPASSTOKEN RESPONSE............", response)
-
-      if (!response.data.success) {
-        throw new Error(response.data.message)
-      }
+      requireSuccess(
+        await apiConnector(
+          "POST",
+          RESETPASSTOKEN_API,
+          {
+            email: normalizeEmail(email),
+          },
+          null,
+          null,
+          emailRequestOptions
+        ),
+        "We couldn’t send your reset email."
+      )
 
       toast.success("Reset Email Sent")
       setEmailSent(true)
+      return { success: true }
     } catch (error) {
-      console.log("RESETPASSTOKEN ERROR............", error)
-      toast.error("Failed To Send Reset Email")
+      const result = authError(
+        error,
+        "We couldn’t send your reset email. Please try again shortly."
+      )
+      toast.error(result.message)
+      return result
+    } finally {
+      toast.dismiss(toastId)
+      dispatch(setLoading(false))
     }
-    toast.dismiss(toastId)
-    dispatch(setLoading(false))
   }
 }
 

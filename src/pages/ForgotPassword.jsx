@@ -8,6 +8,7 @@ import { getPasswordResetToken } from "../services/operations/authAPI"
 export default function ForgotPassword() {
   const [email, setEmail] = useState("")
   const [sent, setSent] = useState(false)
+  const [error, setError] = useState("")
   const { loading } = useSelector((state) => state.auth)
   const dispatch = useDispatch()
   return (
@@ -23,9 +24,13 @@ export default function ForgotPassword() {
     >
       <form
         className="auth-form"
-        onSubmit={(event) => {
+        onSubmit={async (event) => {
           event.preventDefault()
-          dispatch(getPasswordResetToken(email.trim(), setSent))
+          setError("")
+          const result = await dispatch(
+            getPasswordResetToken(email.trim(), setSent)
+          )
+          if (!result.success) setError(result.message)
         }}
       >
         {!sent && (
@@ -41,6 +46,11 @@ export default function ForgotPassword() {
               placeholder="you@example.com"
             />
           </label>
+        )}
+        {error && (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
         )}
         <button
           className="button button-primary button-full"

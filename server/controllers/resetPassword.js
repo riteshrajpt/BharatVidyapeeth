@@ -3,27 +3,43 @@ const mailSender = require("../utils/mailSender")
 const bcrypt = require("bcryptjs")
 const crypto = require("crypto")
 exports.resetPasswordToken = async (req, res) => {
+  let issuedToken
+  let userId
   try {
-    const email = req.body.email
-    const user = await User.findOne({ email: email })
+    const email =
+      typeof req.body.email === "string"
+        ? req.body.email.trim().toLowerCase()
+        : ""
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res
+        .status(400)
+        .json({ success: false, message: "Enter a valid email address." })
+    }
+    const escapedEmail = email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+    const user = await User.findOne({
+      email: new RegExp(`^${escapedEmail}$`, "i"),
+    })
     if (!user) {
-      return res.json({
+      return res.status(404).json({
         success: false,
-        message: `This Email: ${email} is not Registered With Us Enter a Valid Email `,
+        message:
+          "An account with this email was not found. Please check the address.",
       })
     }
     const token = crypto.randomBytes(20).toString("hex")
+    const frontendUrl = process.env.FRONTEND_URL || "http://localhost:3000"
+    const url = new URL(`/update-password/${token}`, frontendUrl).toString()
 
     await User.findOneAndUpdate(
-      { email: email },
+      { _id: user._id },
       {
         token: token,
         resetPasswordExpires: Date.now() + 3600000,
       },
       { new: true }
     )
-    const frontendUrl = process.env.FRONTEND_URL || "http://localhost:3000"
-    const url = new URL(`/update-password/${token}`, frontendUrl).toString()
+    issuedToken = token
+    userId = user._id
 
     await mailSender(
       email,
@@ -37,10 +53,26 @@ exports.resetPasswordToken = async (req, res) => {
         "Email Sent Successfully, Please Check Your Email to Continue Further",
     })
   } catch (error) {
-    return res.json({
-      error: error.message,
+    // Invalidate only this failed request, preserving any newer concurrent reset.
+    if (issuedToken) {
+      try {
+        await User.updateOne(
+          { _id: userId, token: issuedToken },
+          {
+            $unset: { token: "", resetPasswordExpires: "" },
+          }
+        )
+      } catch {
+        console.error(
+          "Could not invalidate an undelivered password-reset token."
+        )
+      }
+    }
+    console.error("Password-reset email failed:", error.code || error.name)
+    return res.status(503).json({
       success: false,
-      message: `Some Error in Sending the Reset Message`,
+      code: "RESET_EMAIL_UNAVAILABLE",
+      message: "We couldn’t send your reset email. Please try again shortly.",
     })
   }
 }
